@@ -1,13 +1,22 @@
-from webots_spot_msgs.msg import Int32
-from webots_spot_msgs.srv import BlockPose
-from std_srvs.srv import Empty
-
 import os
 import random
+
 from ament_index_python.packages import get_package_share_directory
+from PIL import Image
+from std_srvs.srv import Empty
 from webots_ros2_driver.utils import is_wsl
 
+from webots_spot_msgs.msg import Int32
+from webots_spot_msgs.srv import BlockPose
+
 BOX_COLOR = {"red": [1, 0, 0], "green": [0, 1, 0], "blue": [0, 0, 1]}
+
+
+def convert_to_png(image_path):
+    im = Image.open(image_path)
+    new_path = image_path.rsplit(".", 1)[0] + ".png"
+    im.save(new_path, format="PNG", bits=8)
+    return new_path.split("/")[-1]
 
 
 def randomise_lane(robot):
@@ -23,7 +32,7 @@ def randomise_lane(robot):
         l3.getField("rotation").setSFRotation([0, 0, -1, 0])
 
 
-def randomise_imgs(robot, simpler_imagebox, hazmat=False):
+def randomise_imgs(robot, simpler_imagebox, hazmat=False, logger=None):
     if hazmat:
         img_path = os.path.join(
             get_package_share_directory("webots_spot"), "hazmat_signs/"
@@ -35,8 +44,15 @@ def randomise_imgs(robot, simpler_imagebox, hazmat=False):
     all_imgs = os.listdir(img_path)
     three_imgs = random.sample(all_imgs, 3)
     if is_wsl():
+        for idx, image in enumerate(three_imgs):
+            if image.split(".")[-1].lower() in ["jpg", "jpeg"]:
+                three_imgs[idx] = convert_to_png(img_path+image)
         img_path = ".." + img_path
+    
     for idx, img in enumerate(three_imgs):
+        if logger:
+            logger.info(f"Selected image {idx+1}: {img}")
+
         robot.getFromDef("Image" + str(idx + 1)).getField("url").setMFString(
             0, img_path + img
         )
@@ -138,7 +154,7 @@ class ArenaModifier:
 
         # Start randomising stuffs
         randomise_lane(self.__robot)
-        randomise_imgs(self.__robot, self.simpler_imagebox)
+        randomise_imgs(self.__robot, self.simpler_imagebox, logger=self.node.get_logger())
         set_rod(self.__robot)
         self.cubes_loc = shuffle_cubes(self.__robot)
 
@@ -286,3 +302,4 @@ class ArenaModifier:
     def gpp_block_pose(self, request, response):
         response.location = self.cubes_loc[request.block.upper()].lower()
         return response
+    
